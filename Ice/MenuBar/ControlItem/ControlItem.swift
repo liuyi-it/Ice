@@ -28,10 +28,24 @@ final class ControlItem {
     }
 
     /// The control item's hiding state (`@Published`).
-    @Published var state = HidingState.hideItems
+    @Published var state = HidingState.hideItems {
+        didSet {
+            guard state != oldValue else {
+                return
+            }
+            updateStatusItem(with: state)
+        }
+    }
 
     /// A Boolean value that indicates whether the control item is visible (`@Published`).
-    @Published var isVisible = true
+    @Published var isVisible = true {
+        didSet {
+            guard isVisible != oldValue else {
+                return
+            }
+            updateStatusItemSize()
+        }
+    }
 
     /// The frame of the control item's window (`@Published`).
     @Published private(set) var windowFrame: CGRect?
@@ -142,49 +156,6 @@ final class ControlItem {
     /// Configures the internal observers for the control item.
     private func configureCancellables() {
         var c = Set<AnyCancellable>()
-
-        $state
-            .sink { [weak self] state in
-                self?.updateStatusItem(with: state)
-            }
-            .store(in: &c)
-
-        Publishers.CombineLatest($isVisible, $state)
-            .sink { [weak self] (isVisible, state) in
-                guard
-                    let self,
-                    let section
-                else {
-                    return
-                }
-                if isVisible {
-                    statusItem.length = switch section.name {
-                    case .visible: Lengths.standard
-                    case .hidden, .alwaysHidden:
-                        switch state {
-                        case .hideItems: Lengths.expanded
-                        case .showItems: Lengths.standard
-                        }
-                    }
-                    constraint?.isActive = true
-                } else {
-                    statusItem.length = 0
-                    constraint?.isActive = false
-                    if let window {
-                        var size = window.frame.size
-                        size.width = 1
-                        window.setContentSize(size)
-                    }
-                }
-            }
-            .store(in: &c)
-
-        constraint?.publisher(for: \.isActive)
-            .removeDuplicates()
-            .sink { [weak self] isActive in
-                self?.isVisible = isActive
-            }
-            .store(in: &c)
 
         statusItem.publisher(for: \.isVisible)
             .receive(on: DispatchQueue.main)
@@ -336,17 +307,12 @@ final class ControlItem {
     /// Sets the initial configuration for the status item.
     private func configureStatusItem() {
         defer {
-            // Defer `configureCancellables()` to the next run loop turn.
-            //
-            // Its `CombineLatest($isVisible, $state)` subscription emits its
-            // initial value synchronously during subscription. At init time the
-            // sections array is still empty (this control item is being created
-            // while it is being assigned), so the initial value would be dropped
-            // by the `guard let section` and `statusItem.length` would stay 0,
-            // making the control item invisible and breaking section hiding.
-            // Running it asynchronously lets the sections array settle first.
-            Task { configureCancellables() }
-            updateStatusItem(with: state)
+            // Sections are assigned after their control items are initialized.
+            // Apply the initial appearance and size only once the array is ready.
+            Task {
+                configureCancellables()
+                updateStatusItem(with: state)
+            }
         }
         guard let button = statusItem.button else {
             return
@@ -364,6 +330,8 @@ final class ControlItem {
         else {
             return
         }
+
+        defer { updateStatusItemSize() }
 
         switch section.name {
         case .visible:
@@ -409,6 +377,40 @@ final class ControlItem {
                 case .visible: break
                 }
             }
+        }
+    }
+
+    /// Applies only changed metrics after the published state has been stored.
+    /// Reading state from a `willSet` publisher can combine new visibility with
+    /// the previous hiding state and resize a hosted status item back and forth.
+    private func updateStatusItemSize() {
+        guard let section else {
+            return
+        }
+
+        let length: CGFloat
+        if isVisible {
+            length = switch section.name {
+            case .visible: Lengths.standard
+            case .hidden, .alwaysHidden:
+                state == .hideItems ? Lengths.expanded : Lengths.standard
+            }
+        } else {
+            length = 0
+        }
+
+        if statusItem.length != length {
+            statusItem.length = length
+        }
+        // The constraint is an output of our visibility state, never its source.
+        // Feeding AppKit's KVO changes back into isVisible reenters this update.
+        if let constraint, constraint.isActive != isVisible {
+            constraint.isActive = isVisible
+        }
+        if !isVisible, let window, window.frame.width != 1 {
+            var size = window.frame.size
+            size.width = 1
+            window.setContentSize(size)
         }
     }
 

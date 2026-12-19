@@ -1,9 +1,25 @@
 # Frequent Issues <!-- omit in toc -->
 
+- [How do I arrange items on macOS 27?](#how-do-i-arrange-items-on-macos-27)
 - [Items are moved to the always-hidden section](#items-are-moved-to-the-always-hidden-section)
 - [Ice removed an item](#ice-removed-an-item)
 - [Ice does not remember the order of items](#ice-does-not-remember-the-order-of-items)
 - [How do I solve the `Ice cannot arrange menu bar items in automatically hidden menu bars` error?](#how-do-i-solve-the-ice-cannot-arrange-menu-bar-items-in-automatically-hidden-menu-bars-error)
+
+## How do I arrange items on macOS 27?
+
+On macOS 27, open **Menu Bar Layout** and drag an icon into a section, or right-click it to choose a section. All icons
+belonging to the same application move together. Drag within a hidden section to arrange Ice Bar. To change the order of
+visible icons, hold Command and drag them on the system menu bar. Ice keeps the older window-based layout separate and
+starts with no applications hidden.
+
+Install Ice in `/Applications` and grant Accessibility access. Screen Recording lets Ice show the original status icons.
+When the icon cannot be captured, including after a restart with the item already hidden, Ice uses the application icon.
+System controls such as Control Center and the clock are managed by macOS.
+
+While applications are hidden, macOS may also hide Live Activities, recording controls and items from apps outside
+`/Applications`. Move all applications back to the visible section or quit Ice to release the visibility request.
+The following window-based troubleshooting steps apply to earlier macOS releases.
 
 ## Items are moved to the always-hidden section
 

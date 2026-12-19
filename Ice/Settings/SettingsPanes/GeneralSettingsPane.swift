@@ -67,8 +67,10 @@ struct GeneralSettingsPane: View {
             IceSection {
                 autoRehideOptions
             }
-            IceSection {
-                spacingOptions
+            if !MenuBarPlatform.usesApplicationLayout {
+                IceSection {
+                    spacingOptions
+                }
             }
         }
         .alert(isPresented: $isPresentingError, error: presentedError) {

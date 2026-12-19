@@ -31,6 +31,9 @@ enum ScreenCapture {
 
     /// Returns a Boolean value that indicates whether the app has been granted screen capture permissions.
     static func checkPermissions() -> Bool {
+        if MenuBarPlatform.usesApplicationLayout {
+            return CGPreflightScreenCaptureAccess()
+        }
         var hasCheckedItem = false
         for item in MenuBarItem.getMenuBarItems(onScreenOnly: false, activeSpaceOnly: true) {
             // Don't check items owned by Ice.

@@ -176,7 +176,9 @@ final class AppState: ObservableObject {
         eventManager.performSetup()
         settingsManager.performSetup()
         itemManager.performSetup()
-        layoutManager.performSetup()
+        if !MenuBarPlatform.usesApplicationLayout {
+            layoutManager.performSetup()
+        }
         imageCache.performSetup()
     }
 

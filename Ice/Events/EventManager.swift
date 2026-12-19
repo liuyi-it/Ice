@@ -21,6 +21,10 @@ final class EventManager {
     /// suppressed while the user is dragging.
     private(set) var isDraggingMenuBarItem = false
 
+    /// A Command-drag can temporarily expand logical sections, but changing
+    /// the system order must not leave their applications visible on mouse-up.
+    private var statesBeforeDrag = [MenuBarSection.Name: ControlItem.HidingState]()
+
     /// The date when the user's last Command+drag session ended.
     ///
     /// Used by the layout manager to suppress restoration during a cooldown
@@ -80,6 +84,14 @@ final class EventManager {
     ) { [weak self] event in
         guard let self else {
             return event
+        }
+        if MenuBarPlatform.usesApplicationLayout {
+            if let window = event.window, window === appState?.menuBarManager.iceBarPanel {
+                return event
+            }
+            if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == MenuBarAccessibility.clickEventTag {
+                return event
+            }
         }
         switch event.type {
         case .leftMouseDown:
@@ -155,12 +167,11 @@ final class EventManager {
         var c = Set<AnyCancellable>()
 
         if let appState {
-            if let hiddenSection = appState.menuBarManager.section(withName: .hidden) {
+            if let anchor = appState.menuBarManager.section(withName: MenuBarPlatform.usesApplicationLayout ? .visible : .hidden) {
                 // In fullscreen mode, the menu bar slides down from the top on hover. Observe
-                // the frame of the hidden section's control item, which we know will always be
-                // in the menu bar, and run the show-on-hover check when it changes.
+                // a physical status item and run the show-on-hover check when its frame changes.
                 Publishers.CombineLatest(
-                    hiddenSection.controlItem.$windowFrame,
+                    anchor.controlItem.$windowFrame,
                     appState.$isActiveSpaceFullscreen
                 )
                 .sink { [weak self] _, isFullscreen in
@@ -401,6 +412,11 @@ extension EventManager {
             return
         }
 
+        for (name, state) in statesBeforeDrag {
+            appState.menuBarManager.section(withName: name)?.controlItem.state = state
+        }
+        statesBeforeDrag.removeAll()
+
         // Cancel any pending record from a previous drag, so the layout is
         // only recorded from the most recent drag's cache.
         recordLayoutTask?.cancel()
@@ -410,7 +426,9 @@ extension EventManager {
                 return
             }
             await appState.itemManager.cacheItemsIfNeeded(force: true)
-            appState.layoutManager.recordCurrentLayout(reason: "menu bar command drag")
+            if !MenuBarPlatform.usesApplicationLayout {
+                appState.layoutManager.recordCurrentLayout(reason: "menu bar command drag")
+            }
         }
     }
 
@@ -431,6 +449,16 @@ extension EventManager {
 
         // Don't continue if the setting to show the sections is disabled.
         guard appState.settingsManager.advancedSettingsManager.showAllSectionsOnUserDrag else {
+            return
+        }
+
+        if MenuBarPlatform.usesApplicationLayout {
+            if statesBeforeDrag.isEmpty {
+                for section in appState.menuBarManager.sections {
+                    statesBeforeDrag[section.name] = section.controlItem.state
+                    section.controlItem.state = .showItems
+                }
+            }
             return
         }
 
@@ -650,6 +678,16 @@ extension EventManager {
             return false
         }
         let displayID = screen.displayID
+        if MenuBarPlatform.usesApplicationLayout {
+            if isMouseInsideIceIcon {
+                return true
+            }
+            let bounds = CGDisplayBounds(displayID)
+            let items = appState?.itemManager.itemCache.allItems ?? []
+            // The system modules are on the right of the app items. Avoid
+            // opening Ice Bar on a click delivered to the hosted status area.
+            return items.contains { $0.isOnScreen && bounds.intersects($0.frame) && $0.frame.minX <= mouseLocation.x }
+        }
         let menuBarItems: [MenuBarItem]
         if
             let cached = cachedMenuBarItems,

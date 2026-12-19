@@ -23,7 +23,9 @@ struct HotkeysSettingsPane: View {
             }
             IceSection("其他") {
                 hotkeyRecorder(forAction: .enableIceBar)
-                hotkeyRecorder(forAction: .showSectionDividers)
+                if !MenuBarPlatform.usesApplicationLayout {
+                    hotkeyRecorder(forAction: .showSectionDividers)
+                }
                 hotkeyRecorder(forAction: .toggleApplicationMenus)
             }
         }

@@ -29,8 +29,10 @@ struct AdvancedSettingsPane: View {
     var body: some View {
         IceForm {
             IceSection {
-                hideApplicationMenus
-                showSectionDividers
+                if !MenuBarPlatform.usesApplicationLayout {
+                    hideApplicationMenus
+                    showSectionDividers
+                }
                 showAllSectionsOnUserDrag
                 showContextMenuOnRightClick
             }

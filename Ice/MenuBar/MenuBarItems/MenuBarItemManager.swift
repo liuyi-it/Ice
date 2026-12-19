@@ -103,6 +103,18 @@ final class MenuBarItemManager: ObservableObject {
     /// The manager's menu bar item cache.
     @Published private(set) var itemCache = ItemCache()
 
+    private(set) var applicationBar: MenuBarApplicationController?
+    @Published private(set) var applicationLayoutError: String?
+
+    func setApplicationItems(_ cache: ItemCache, error: String?) {
+        if applicationLayoutError != error {
+            applicationLayoutError = error
+        }
+        if cache != itemCache {
+            itemCache = cache
+        }
+    }
+
     /// The shared app state.
     private(set) weak var appState: AppState?
 
@@ -166,6 +178,10 @@ final class MenuBarItemManager: ObservableObject {
 
     /// Sets up the manager.
     func performSetup() {
+        if MenuBarPlatform.usesApplicationLayout, let appState {
+            applicationBar = MenuBarApplicationController(appState: appState)
+            applicationBar?.performSetup()
+        }
         configureCancellables()
     }
 
@@ -293,6 +309,10 @@ extension MenuBarItemManager {
     /// Caches the current menu bar items if needed, ensuring that the control
     /// items are in the correct order.
     func cacheItemsIfNeeded(force: Bool = false) async {
+        if let applicationBar {
+            await applicationBar.refresh()
+            return
+        }
         do {
             try await waitForItemsToStopMoving(timeout: .seconds(1))
         } catch is TaskTimeoutError {
@@ -568,7 +588,7 @@ extension MenuBarItemManager {
     ///
     /// - Parameter item: The item to return the current frame for.
     private func getCurrentFrame(for item: MenuBarItem) -> CGRect? {
-        guard let frame = Bridging.getWindowFrame(for: item.window.windowID) else {
+        guard let frame = Bridging.getWindowFrame(for: item.windowID) else {
             Logger.itemManager.error("Couldn't get current frame for \(item.logString)")
             return nil
         }
@@ -1310,7 +1330,7 @@ extension MenuBarItemManager {
     /// Returns the items that should be shown in the Ice Bar for the given section.
     func iceBarItems(for section: MenuBarSection.Name, on screen: NSScreen) -> [MenuBarItem] {
         let sectionItems = itemCache.managedItems(for: section)
-        guard section == .hidden else {
+        guard section == .hidden, applicationBar == nil else {
             return sectionItems
         }
 
@@ -1443,6 +1463,10 @@ extension MenuBarItemManager {
     ///     clicked once movement is finished.
     ///   - mouseButton: The mouse button of the click.
     func tempShowItem(_ item: MenuBarItem, clickWhenFinished: Bool, mouseButton: CGMouseButton) {
+        if let applicationBar {
+            applicationBar.reveal(item, click: clickWhenFinished, button: mouseButton)
+            return
+        }
         var items = MenuBarItem.getMenuBarItems(onScreenOnly: false, activeSpaceOnly: true)
 
         if itemIsDirectlyClickable(item) {

@@ -144,6 +144,7 @@ private final class AppState {
 
 @MainActor
 private final class MenuBarItemManager {
+    var applicationBar: Bool?
     struct ItemCache {
         var sections = [MenuBarSection.Name: [MenuBarItem]]()
         func managedItems(for section: MenuBarSection.Name) -> [MenuBarItem] { sections[section, default: []] }
@@ -334,6 +335,23 @@ private enum IceBarTests {
         state.menuBarManager.iceBarPanel.currentSection = .alwaysHidden
         await state.imageCache.updateCache()
         check(state.imageCache.sections == [.alwaysHidden], "always-hidden bar refreshes only its own section")
+
+        state.itemManager.applicationBar = true
+        state.itemManager.itemCache.sections = [.visible: visible, .hidden: [hidden], .alwaysHidden: [visible[1]]]
+        MenuBarItem.queryCount = 0
+        state.menuBarManager.menuQueryCount = 0
+        check(
+            state.itemManager.iceBarItems(for: .hidden, on: notchedScreen).map(\.windowID) == [hidden.windowID],
+            "application bar keeps the hidden group independent of legacy window IDs"
+        )
+        check(
+            state.itemManager.iceBarItems(for: .alwaysHidden, on: upperScreen).map(\.windowID) == [visible[1].windowID],
+            "application bar uses the same always-hidden group on both displays"
+        )
+        check(
+            MenuBarItem.queryCount == 0 && state.menuBarManager.menuQueryCount == 0,
+            "application sections never trigger legacy WindowServer or menu frame queries"
+        )
 
         let cache = ImageCache()
         let initial = Task { await cache.updateCacheWithoutChecks(sections: [.hidden]) }

@@ -180,6 +180,8 @@ extension Defaults {
 
         case menuBarLayoutConfigurationV1 = "MenuBarLayoutConfigurationV1"
 
+        case menuBarApplicationLayout = "MenuBarApplicationLayoutV1"
+
         // MARK: Migration
 
         case hasMigrated0_8_0 = "hasMigrated0_8_0"

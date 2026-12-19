@@ -5,6 +5,7 @@
 
 import Cocoa
 import Combine
+import ScreenCaptureKit
 
 /// Sendable screen values needed by the background image capture work.
 private struct MenuBarImageCaptureContext: Sendable {
@@ -65,6 +66,19 @@ final class MenuBarItemImageCache: ObservableObject {
         var c = Set<AnyCancellable>()
 
         if let appState {
+            if MenuBarPlatform.usesApplicationLayout {
+                appState.permissionsManager.screenRecordingPermission.$hasPermission
+                    .removeDuplicates()
+                    .receive(on: DispatchQueue.main)
+                    .sink { [weak self] granted in
+                        _ = ScreenCapture.cachedCheckPermissions(reset: true)
+                        if !granted {
+                            self?.images.removeAll()
+                        }
+                    }
+                    .store(in: &c)
+            }
+
             Publishers.Merge3(
                 // Update every 3 seconds at minimum.
                 Timer.publish(every: 3, on: .main, in: .default).autoconnect().mapToVoid(),
@@ -108,6 +122,9 @@ final class MenuBarItemImageCache: ObservableObject {
     /// the given section.
     @MainActor
     func cacheFailed(for section: MenuBarSection.Name) -> Bool {
+        if MenuBarPlatform.usesApplicationLayout {
+            return false
+        }
         guard ScreenCapture.cachedCheckPermissions() else {
             return true
         }
@@ -120,6 +137,18 @@ final class MenuBarItemImageCache: ObservableObject {
             return false
         }
         return true
+    }
+
+    @MainActor
+    func displayImage(for item: MenuBarItem) -> NSImage? {
+        guard let image = images[item.info], let screen else {
+            return item.applicationIcon
+        }
+        let size = CGSize(
+            width: CGFloat(image.width) / screen.backingScaleFactor,
+            height: CGFloat(image.height) / screen.backingScaleFactor
+        )
+        return NSImage(cgImage: image, size: size)
     }
 
     /// Captures the images of the current menu bar items and returns a dictionary containing
@@ -248,6 +277,11 @@ final class MenuBarItemImageCache: ObservableObject {
             return
         }
 
+        if #available(macOS 27, *) {
+            await captureApplicationImages(sections: sections, context: captureContext)
+            return
+        }
+
         var newImages = [MenuBarItemInfo: CGImage]()
 
         for section in sections {
@@ -273,6 +307,64 @@ final class MenuBarItemImageCache: ObservableObject {
             self.screen = screen
             self.menuBarHeight = screen?.getMenuBarHeight()
         }
+    }
+
+    /// No per-icon windows exist on 27. Capture only the visible status strip,
+    /// and never replace an off-screen item's image with its neighbour's pixels.
+    @available(macOS 27, *)
+    @MainActor
+    private func captureApplicationImages(sections: [MenuBarSection.Name], context: MenuBarImageCaptureContext) async {
+        guard
+            let appState,
+            let screen = NSScreen.screens.first(where: { $0.displayID == context.displayID }),
+            let height = screen.getMenuBarHeight(),
+            appState.permissionsManager.screenRecordingPermission.hasPermission,
+            CGPreflightScreenCaptureAccess()
+        else {
+            return
+        }
+        let bar = CGRect(
+            x: context.displayBounds.minX,
+            y: context.displayBounds.minY,
+            width: context.displayBounds.width,
+            height: height
+        )
+        let candidates = sections.flatMap { appState.itemManager.itemCache[$0] }.filter {
+            $0.isOnScreen && bar.contains($0.frame)
+        }
+        let items = await MenuBarAccessibility.verified(candidates)
+        let strip = items.reduce(CGRect.null) { $0.union($1.frame) }.integral
+        guard !items.isEmpty, !strip.isEmpty else {
+            return
+        }
+        let capture: CGImage
+        do {
+            capture = try await SCScreenshotManager.captureImage(in: strip)
+        } catch {
+            Logger.imageCache.warning("Menu bar capture unavailable: \(error)")
+            return
+        }
+        let scale = context.backingScaleFactor
+        guard capture.width == Int(strip.width * scale), capture.height == Int(strip.height * scale) else {
+            return
+        }
+        let current = Set(appState.itemManager.itemCache.allItems)
+        let stable = await MenuBarAccessibility.verified(items.filter(current.contains))
+        guard appState.permissionsManager.screenRecordingPermission.hasPermission else {
+            return
+        }
+        var result = self.screen?.displayID == screen.displayID ? images : [:]
+        for item in stable {
+            let bounds = item.frame.offsetBy(dx: -strip.minX, dy: -strip.minY)
+                .applying(CGAffineTransform(scaleX: scale, y: scale))
+            if let crop = capture.cropping(to: bounds), let glyph = MenuBarGlyph.extract(from: crop) {
+                result[item.info] = glyph
+            }
+        }
+        let valid = Set(appState.itemManager.itemCache.allItems.map(\.info))
+        self.screen = screen
+        menuBarHeight = height
+        images = result.filter { valid.contains($0.key) }
     }
 
     /// Updates the cache for the given sections, if necessary.

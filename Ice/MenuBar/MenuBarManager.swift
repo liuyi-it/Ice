@@ -92,8 +92,8 @@ final class MenuBarManager: ObservableObject {
             .store(in: &c)
 
         if
-            let hiddenSection = section(withName: .alwaysHidden),
-            let window = hiddenSection.controlItem.window
+            let anchor = section(withName: MenuBarPlatform.usesApplicationLayout ? .visible : .alwaysHidden),
+            let window = anchor.controlItem.window
         {
             window.publisher(for: \.frame)
                 .map { $0.origin.y }
@@ -154,6 +154,7 @@ final class MenuBarManager: ObservableObject {
                 //   * 当前工作区处于全屏状态
                 //   * 设置窗口正在显示
                 guard
+                    !MenuBarPlatform.usesApplicationLayout,
                     appState.settingsManager.advancedSettingsManager.hideApplicationMenus,
                     !isMenuBarHiddenBySystem,
                     !appState.isActiveSpaceFullscreen,

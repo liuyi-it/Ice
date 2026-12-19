@@ -58,7 +58,7 @@ final class IceBarPanel: NSPanel, ObservableObject {
         }
         .store(in: &c)
 
-        if let section = appState?.menuBarManager.section(withName: .hidden) {
+        if let section = appState?.menuBarManager.section(withName: MenuBarPlatform.usesApplicationLayout ? .visible : .hidden) {
             // Observe the control item's frame (which chains button → window →
             // frame and keeps working when the status item window is created
             // late or rebuilt on macOS 26) instead of pinning a single window
@@ -326,14 +326,14 @@ private struct IceBarContentView: View {
             }
         }
         .padding(5)
-        .frame(maxWidth: imageCache.screen?.frame.width)
+        .frame(maxWidth: screen.frame.width)
         .fixedSize()
         .onFrameChange(update: $frame)
     }
 
     @ViewBuilder
     private var content: some View {
-        if !ScreenCapture.cachedCheckPermissions() {
+        if !MenuBarPlatform.usesApplicationLayout && !ScreenCapture.cachedCheckPermissions() {
             HStack {
                 Text("Ice 栏需要屏幕录制权限。")
 
@@ -348,7 +348,7 @@ private struct IceBarContentView: View {
                 .foregroundStyle(.link)
             }
             .padding(.horizontal, 10)
-        } else if menuBarManager.isMenuBarHiddenBySystemUserDefaults {
+        } else if !MenuBarPlatform.usesApplicationLayout && menuBarManager.isMenuBarHiddenBySystemUserDefaults {
             Text("Ice 无法为自动隐藏的菜单栏显示菜单栏项目")
                 .padding(.horizontal, 10)
         } else {
@@ -374,12 +374,12 @@ private struct IceBarContentView: View {
         } else {
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
-                    ForEach(items, id: \.windowID) { item in
+                    ForEach(items, id: \.iceBarID) { item in
                         IceBarItemView(item: item, closePanel: closePanel)
                     }
                 }
             }
-            .environment(\.isScrollEnabled, frame.width == imageCache.screen?.frame.width)
+            .environment(\.isScrollEnabled, frame.width >= screen.frame.width)
             .defaultScrollAnchor(.trailing)
             .scrollIndicatorsFlash(trigger: scrollIndicatorsFlashTrigger)
             .task {
@@ -390,6 +390,20 @@ private struct IceBarContentView: View {
 }
 
 // MARK: - IceBarItemView
+
+private extension MenuBarItem {
+    enum IceBarID: Hashable {
+        case window(CGWindowID)
+        case application(pid_t, Int)
+    }
+
+    var iceBarID: IceBarID {
+        if let applicationIndex {
+            return .application(ownerPID, applicationIndex)
+        }
+        return .window(windowID)
+    }
+}
 
 private struct IceBarItemView: View {
     @EnvironmentObject var imageCache: MenuBarItemImageCache
@@ -425,17 +439,7 @@ private struct IceBarItemView: View {
     }
 
     private var image: NSImage? {
-        guard
-            let image = imageCache.images[item.info],
-            let screen = imageCache.screen
-        else {
-            return nil
-        }
-        let size = CGSize(
-            width: CGFloat(image.width) / screen.backingScaleFactor,
-            height: CGFloat(image.height) / screen.backingScaleFactor
-        )
-        return NSImage(cgImage: image, size: size)
+        imageCache.displayImage(for: item)
     }
 
     var body: some View {

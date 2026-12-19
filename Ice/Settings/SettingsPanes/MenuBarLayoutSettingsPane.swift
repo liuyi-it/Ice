@@ -9,14 +9,21 @@ struct MenuBarLayoutSettingsPane: View {
     @EnvironmentObject var appState: AppState
 
     var body: some View {
-        if !ScreenCapture.cachedCheckPermissions() {
+        if !MenuBarPlatform.usesApplicationLayout && !ScreenCapture.cachedCheckPermissions() {
             missingScreenRecordingPermission
-        } else if appState.menuBarManager.isMenuBarHiddenBySystemUserDefaults {
+        } else if !MenuBarPlatform.usesApplicationLayout && appState.menuBarManager.isMenuBarHiddenBySystemUserDefaults {
             cannotArrange
         } else {
             IceForm(alignment: .leading, spacing: 20) {
                 header
-                layoutBars
+                if MenuBarPlatform.usesApplicationLayout {
+                    ApplicationLayoutBars(manager: appState.itemManager, imageCache: appState.imageCache)
+                    Text("隐藏图标时，macOS 27 也可能收起实时活动、录制控件和“应用程序”文件夹外的应用图标。退出 Ice 可恢复显示。")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } else {
+                    layoutBars
+                }
             }
         }
     }
@@ -32,7 +39,11 @@ struct MenuBarLayoutSettingsPane: View {
                 font: .callout.bold()
             ) {
                 Label {
-                    Text("提示：你也可以按住 Command 键直接在菜单栏中拖拽排列项目")
+                    if MenuBarPlatform.usesApplicationLayout {
+                        Text("拖动图标可更改分区。同一应用的图标会一起移动。按住 Command 可在系统菜单栏中调整显示顺序。")
+                    } else {
+                        Text("提示：你也可以按住 Command 键直接在菜单栏中拖拽排列项目")
+                    }
                 } icon: {
                     Image(systemName: "lightbulb")
                 }

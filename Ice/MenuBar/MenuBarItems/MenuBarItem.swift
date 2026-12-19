@@ -8,59 +8,90 @@ import Cocoa
 // MARK: - MenuBarItem
 
 /// A representation of an item in the menu bar.
-struct MenuBarItem {
-    /// The item's window.
-    let window: WindowInfo
+struct MenuBarItem: Hashable {
+    private enum Source: Hashable {
+        case window(WindowInfo)
+        case application(MenuBarApplicationItem)
+    }
 
-    /// The menu bar item info associated with this item.
+    private let source: Source
     let info: MenuBarItemInfo
+    let isOnScreen: Bool
 
-    /// The identifier of the item's window.
+    /// Only WindowServer items have an addressable window.
     var windowID: CGWindowID {
-        window.windowID
+        switch source {
+        case .window(let window): window.windowID
+        case .application: kCGNullWindowID
+        }
     }
 
-    /// The frame of the item's window.
+    var applicationIndex: Int? {
+        switch source {
+        case .window: nil
+        case .application(let item): item.index
+        }
+    }
+
     var frame: CGRect {
-        window.frame
+        switch source {
+        case .window(let window): window.frame
+        case .application(let item): item.frame
+        }
     }
 
-    /// The title of the item's window.
     var title: String? {
-        window.title
+        switch source {
+        case .window(let window): window.title
+        case .application: info.title
+        }
     }
 
-    /// A Boolean value that indicates whether the item is on screen.
-    var isOnScreen: Bool {
-        window.isOnScreen
+    var ownerPID: pid_t {
+        switch source {
+        case .window(let window): window.ownerPID
+        case .application(let item): item.pid
+        }
     }
 
-    /// A Boolean value that indicates whether the item can be moved.
+    var ownerName: String? {
+        switch source {
+        case .window(let window): window.ownerName
+        case .application(let item): item.name
+        }
+    }
+
+    var owningApplication: NSRunningApplication? {
+        NSRunningApplication(processIdentifier: ownerPID)
+    }
+
     var isMovable: Bool {
-        !MenuBarItemInfo.immovableItems.contains(info)
+        !MenuBarItemInfo.immovableItems.contains(info) && (applicationIndex == nil || info.namespace != .ice)
     }
 
-    /// A Boolean value that indicates whether the item can be hidden.
     var canBeHidden: Bool {
         !MenuBarItemInfo.nonHideableItems.contains(info)
     }
 
-    /// The process identifier of the application that owns the item.
-    var ownerPID: pid_t {
-        window.ownerPID
+    init(applicationItem: MenuBarApplicationItem, isOnScreen: Bool) {
+        let owner = applicationItem.bundleID
+        let title = owner == Constants.bundleIdentifier ? ControlItem.Identifier.iceIcon.rawValue : "Item-\(applicationItem.index)"
+        self.info = MenuBarItemInfo(namespace: .init(owner), title: title)
+        self.source = .application(applicationItem)
+        self.isOnScreen = isOnScreen
     }
 
-    /// The name of the application that owns the item.
-    ///
-    /// This may have a value when ``owningApplication`` does not have
-    /// a localized name.
-    var ownerName: String? {
-        window.ownerName
-    }
-
-    /// The application that owns the item.
-    var owningApplication: NSRunningApplication? {
-        window.owningApplication
+    /// A concealed app has no pixels in MenuBarAgent's composited surface.
+    @MainActor
+    var applicationIcon: NSImage? {
+        guard applicationIndex != nil else {
+            return nil
+        }
+        let icon = owningApplication?.icon ?? NSImage(named: NSImage.applicationIconName)
+        return NSImage(size: CGSize(width: 30, height: 24), flipped: false) { _ in
+            icon?.draw(in: CGRect(x: 6, y: 3, width: 18, height: 18))
+            return true
+        }
     }
 
     /// A name associated with the item that is suited for display to
@@ -109,6 +140,9 @@ struct MenuBarItem {
     /// A Boolean value that indicates whether the item is currently
     /// in the menu bar.
     var isCurrentlyInMenuBar: Bool {
+        if case .application = source {
+            return isOnScreen
+        }
         let list = Set(Bridging.getWindowList(option: .menuBarItems))
         return list.contains(windowID)
     }
@@ -124,7 +158,8 @@ struct MenuBarItem {
     /// it is a valid menu bar item window. Only call this initializer if you are
     /// certain that the window is valid.
     private init(uncheckedItemWindow itemWindow: WindowInfo) {
-        self.window = itemWindow
+        self.source = .window(itemWindow)
+        self.isOnScreen = itemWindow.isOnScreen
         self.info = MenuBarItemInfo(uncheckedItemWindow: itemWindow)
     }
 
@@ -197,20 +232,6 @@ extension MenuBarItem {
         return WindowInfo.menuBarItemWindows(from: Array(windows), applicationBundleIdentifiers: applicationBundleIdentifiers)
             .map { MenuBarItem(uncheckedItemWindow: $0) }
             .sortedByOrderInMenuBar()
-    }
-}
-
-// MARK: MenuBarItem: Equatable
-extension MenuBarItem: Equatable {
-    static func == (lhs: MenuBarItem, rhs: MenuBarItem) -> Bool {
-        lhs.window == rhs.window
-    }
-}
-
-// MARK: MenuBarItem: Hashable
-extension MenuBarItem: Hashable {
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(window)
     }
 }
 

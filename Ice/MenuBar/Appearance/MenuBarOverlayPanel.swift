@@ -421,6 +421,14 @@ private final class MenuBarOverlayPanelContentView: NSView {
                     .removeDuplicates()
                     .assign(to: &$previewConfiguration)
 
+                if MenuBarPlatform.usesApplicationLayout {
+                    appState.itemManager.$itemCache
+                        .receive(on: DispatchQueue.main)
+                        .sink { [weak self] _ in
+                            self?.needsDisplay = true
+                        }
+                        .store(in: &c)
+                }
                 for section in appState.menuBarManager.sections {
                     // Redraw whenever the window frame of a control item changes.
                     //
@@ -602,7 +610,10 @@ private final class MenuBarOverlayPanelContentView: NSView {
             // Throttle the window-server query: this can run inside `draw(_:)`,
             // which may be invoked on every frame.
             let items: [MenuBarItem]
-            if Date.now.timeIntervalSince(cachedSplitItemsDate) < 1 {
+            if MenuBarPlatform.usesApplicationLayout, let appState = overlayPanel?.appState {
+                let bounds = CGDisplayBounds(screen.displayID)
+                items = appState.itemManager.itemCache.allItems.filter { $0.isOnScreen && bounds.intersects($0.frame) }
+            } else if Date.now.timeIntervalSince(cachedSplitItemsDate) < 1 {
                 items = cachedSplitItems
             } else {
                 items = MenuBarItem.getMenuBarItems(on: screen.displayID, onScreenOnly: true, activeSpaceOnly: false)
@@ -612,8 +623,12 @@ private final class MenuBarOverlayPanelContentView: NSView {
             guard !items.isEmpty else {
                 return .zero
             }
-            let totalWidth = items.reduce(into: 0) { width, item in
-                width += item.frame.width
+            let totalWidth: CGFloat
+            if MenuBarPlatform.usesApplicationLayout, let left = items.map(\.frame.minX).min() {
+                // The hosted system modules (clock, Wi-Fi, etc.) have no app item.
+                totalWidth = CGDisplayBounds(screen.displayID).maxX - left
+            } else {
+                totalWidth = items.reduce(0) { $0 + $1.frame.width }
             }
             var position = rect.maxX - totalWidth
             if shouldInset {

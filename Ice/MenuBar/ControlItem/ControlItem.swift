@@ -54,7 +54,7 @@ final class ControlItem {
     private weak var appState: AppState?
 
     /// The control item's underlying status item.
-    private let statusItem: NSStatusItem
+    private let statusItem: NSStatusItem?
 
     /// A horizontal constraint for the control item's content view.
     private let constraint: NSLayoutConstraint?
@@ -72,7 +72,7 @@ final class ControlItem {
 
     /// The control item's window.
     var window: NSWindow? {
-        statusItem.button?.window
+        statusItem?.button?.window
     }
 
     /// The identifier of the control item's window.
@@ -96,11 +96,25 @@ final class ControlItem {
     /// A Boolean value that indicates whether the control item is currently
     /// displayed in the menu bar.
     var isAddedToMenuBar: Bool {
-        statusItem.isVisible
+        if let statusItem {
+            return statusItem.isVisible
+        }
+        return identifier == .hidden || appState?.settingsManager.advancedSettingsManager.enableAlwaysHiddenSection == true
     }
 
     /// Creates a control item with the given identifier and app state.
     init(identifier: Identifier, appState: AppState) {
+        self.identifier = identifier
+        self.appState = appState
+
+        // macOS 27 has logical sections. Even a zero-width NSStatusItem
+        // reserves a slot on the hosted bar, so create only Ice's own icon.
+        if MenuBarPlatform.usesApplicationLayout && identifier != .iceIcon {
+            self.statusItem = nil
+            self.constraint = nil
+            return
+        }
+
         let autosaveName = identifier.rawValue
 
         // If the status item doesn't have a preferred position, set it
@@ -116,10 +130,9 @@ final class ControlItem {
             }
         }
 
-        self.statusItem = NSStatusBar.system.statusItem(withLength: 0)
-        self.statusItem.autosaveName = autosaveName
-        self.identifier = identifier
-        self.appState = appState
+        let statusItem = NSStatusBar.system.statusItem(withLength: 0)
+        statusItem.autosaveName = autosaveName
+        self.statusItem = statusItem
 
         // This could break in a new macOS release, but we need this constraint in order to be
         // able to hide the control item when the `ShowSectionDividers` setting is disabled. A
@@ -145,6 +158,9 @@ final class ControlItem {
 
     /// Removes the status item without clearing its stored position.
     deinit {
+        guard let statusItem else {
+            return
+        }
         // Removing the status item has the unwanted side effect of deleting
         // the preferredPosition. Cache and restore it.
         let autosaveName = statusItem.autosaveName as String
@@ -155,6 +171,9 @@ final class ControlItem {
 
     /// Configures the internal observers for the control item.
     private func configureCancellables() {
+        guard let statusItem else {
+            return
+        }
         var c = Set<AnyCancellable>()
 
         statusItem.publisher(for: \.isVisible)
@@ -257,7 +276,7 @@ final class ControlItem {
                 .sink { [weak self] useIceBar in
                     guard
                         let self,
-                        let button = statusItem.button
+                        let button = self.statusItem?.button
                     else {
                         return
                     }
@@ -314,7 +333,7 @@ final class ControlItem {
                 updateStatusItem(with: state)
             }
         }
-        guard let button = statusItem.button else {
+        guard let button = statusItem?.button else {
             return
         }
         button.target = self
@@ -326,7 +345,7 @@ final class ControlItem {
         guard
             let appState,
             let section,
-            let button = statusItem.button
+            let button = statusItem?.button
         else {
             return
         }
@@ -384,7 +403,7 @@ final class ControlItem {
     /// Reading state from a `willSet` publisher can combine new visibility with
     /// the previous hiding state and resize a hosted status item back and forth.
     private func updateStatusItemSize() {
-        guard let section else {
+        guard let section, let statusItem else {
             return
         }
 
@@ -418,6 +437,7 @@ final class ControlItem {
     @objc private func performAction() {
         guard
             let appState,
+            let statusItem,
             let event = NSApp.currentEvent
         else {
             return
@@ -552,7 +572,7 @@ final class ControlItem {
 
     /// Adds the control item to the menu bar.
     func addToMenuBar() {
-        guard !isAddedToMenuBar else {
+        guard let statusItem, !isAddedToMenuBar else {
             return
         }
         statusItem.isVisible = true
@@ -560,7 +580,7 @@ final class ControlItem {
 
     /// Removes the control item from the menu bar.
     func removeFromMenuBar() {
-        guard isAddedToMenuBar else {
+        guard let statusItem, isAddedToMenuBar else {
             return
         }
         // Setting `statusItem.isVisible` to `false` has the unwanted side

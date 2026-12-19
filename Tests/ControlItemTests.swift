@@ -8,6 +8,10 @@ import Combine
 
 // Simulate only AppKit's status-item/window boundary. No real status item,
 // system input or persistent settings are created by these checks.
+enum MenuBarPlatform {
+    static var usesApplicationLayout = false
+}
+
 final class TestConstraint: NSObject {
     @objc dynamic var isActive = true
     weak var secondItem: AnyObject?
@@ -238,6 +242,13 @@ private enum ControlItemTests {
             control.state = .hideItems
         }
         check(item.lengths.isEmpty && control.isVisible, "Ice icon state changes preserve standard metrics")
+        MenuBarPlatform.usesApplicationLayout = true
+        let hidden = ControlItem(identifier: .hidden, appState: appState)
+        let always = ControlItem(identifier: .alwaysHidden, appState: appState)
+        check(hidden.window == nil && always.window == nil, "hosted sections have no physical divider")
+        check(hidden.isAddedToMenuBar && always.isAddedToMenuBar, "logical sections remain available")
+        appState.settingsManager.advancedSettingsManager.enableAlwaysHiddenSection = false
+        check(!always.isAddedToMenuBar && hidden.isAddedToMenuBar, "always-hidden follows the setting independently")
         exit(failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE)
     }
 }

@@ -62,7 +62,10 @@ final class HotkeySettingsManager: ObservableObject {
                 }
                 var dict = [String: Data]()
                 for hotkey in hotkeys {
-                    hotkey.assignAppState(appState)
+                    // Keep the legacy shortcut in defaults without registering a dead key.
+                    if hotkey.action != .showSectionDividers || !MenuBarPlatform.usesApplicationLayout {
+                        hotkey.assignAppState(appState)
+                    }
                     do {
                         dict[hotkey.action.rawValue] = try self.encoder.encode(hotkey.keyCombination)
                     } catch {

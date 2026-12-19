@@ -28,3 +28,20 @@ python3 "$project_root/Tests/run-control-item-checks.py"
 python3 "$project_root/Tests/run-settings-checks.py"
 
 python3 "$project_root/Tests/run-ice-bar-checks.py"
+
+xcrun swiftc -swift-version 5 -module-cache-path "$test_build/ModuleCache" \
+    "$project_root/Ice/MenuBar/Applications/MenuBarApplicationLayout.swift" \
+    "$project_root/Ice/MenuBar/Applications/MenuBarGlyph.swift" \
+    "$project_root/Tests/ApplicationLayoutTests.swift" \
+    -o "$test_build/ApplicationLayoutTests"
+
+"$test_build/ApplicationLayoutTests"
+
+xcrun swiftc -swift-version 5 -module-cache-path "$test_build/ModuleCache" \
+    "$project_root/Ice/Utilities/AsyncSerialQueue.swift" \
+    "$project_root/Ice/MenuBar/Applications/MenuBarApplicationLayout.swift" \
+    "$project_root/Ice/MenuBar/Applications/MenuBarApplicationController.swift" \
+    "$project_root/Tests/ApplicationControllerTests.swift" \
+    -o "$test_build/ApplicationControllerTests"
+
+"$test_build/ApplicationControllerTests"
